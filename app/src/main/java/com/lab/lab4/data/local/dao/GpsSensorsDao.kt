@@ -19,4 +19,7 @@ interface GpsSensorsDao {
 
     @Query("DELETE FROM gps_sensors")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM gps_sensors WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 }

@@ -20,4 +20,7 @@ interface GpsGoogleDao {
 
     @Query("DELETE FROM gps_google")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM gps_google WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 }

@@ -54,6 +54,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,10 +69,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lab.lab4.Lab4App
 import com.lab.lab4.data.local.entity.MediaType
+import com.lab.lab4.data.remote.NetworkConstants
+import com.lab.lab4.data.remote.RetrofitClient
+import com.lab.lab4.data.remote.model.GeoEventResponse
 import com.lab.lab4.ui.viewmodel.SessionViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 
 enum class RecordsSource { LOCAL, REMOTE, ALL }
 
@@ -276,6 +281,7 @@ private fun MyProfileScreen(sessionVm: SessionViewModel, username: String, onBac
     val context = LocalContext.current
     val isDarkModePref by sessionVm.isDarkMode.collectAsStateWithLifecycle()
     val isDark = isDarkModePref ?: isSystemInDarkTheme()
+    val userId by sessionVm.userId.collectAsStateWithLifecycle()
     val androidId = remember {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
             ?: "unknown_device"
@@ -290,6 +296,7 @@ private fun MyProfileScreen(sessionVm: SessionViewModel, username: String, onBac
         ProfileHeader(title = "Mi Perfil", onBack = onBack)
 
         ProfileMetadataItem("Usuario", username)
+        ProfileMetadataItem("User ID (UUID)", userId ?: "No disponible; vuelve a iniciar sesión")
         ProfileMetadataItem("Directorio local", context.filesDir.absolutePath)
         ProfileMetadataItem("Dispositivo", "${Build.MANUFACTURER} ${Build.MODEL}")
         ProfileMetadataItem("Versión Android", Build.VERSION.RELEASE)
@@ -329,6 +336,25 @@ private fun RecordsExplorerScreen(initialSource: RecordsSource, onBack: () -> Un
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()) }
     var source by remember { mutableStateOf(initialSource) }
     var category by remember { mutableStateOf(ActivityCategory.ALL) }
+    var remoteRecords by remember { mutableStateOf<List<GeoEventResponse>>(emptyList()) }
+
+    LaunchedEffect(source) {
+        if (source != RecordsSource.LOCAL) {
+            try {
+                val userId = app.sessionManager.userId.first()
+                val token = app.sessionManager.accessToken.first()
+                val response = RetrofitClient.apiService.listGeoEventsORM(
+                    NetworkConstants.PROJECT_SLUG,
+                    token?.let { "Bearer $it" },
+                    userId = userId,
+                    limit = 20
+                )
+                if (response.isSuccessful) remoteRecords = response.body().orEmpty()
+            } catch (_: Exception) {
+                // Se mantienen los últimos datos remotos visibles si la red falla.
+            }
+        }
+    }
 
     val localItems = remember(googlePoints, sensorsPoints, mediaItems, audioItems) {
         buildList {
@@ -389,21 +415,27 @@ private fun RecordsExplorerScreen(initialSource: RecordsSource, onBack: () -> Un
         }
     }
 
-    val remotePlaceholders = remember {
-        // Placeholders hasta integrar endpoints reales de registros remotos en Platform API.
-        val now = System.currentTimeMillis()
-        listOf(
-            ActivityItem("remote_gnss_1", "GNSS en nube", "Registro remoto sincronizado", now - 3_600_000L, ActivityCategory.GNSS, true),
-            ActivityItem("remote_photo_1", "Foto en nube", "Archivo remoto pendiente de detalle API", now - 7_200_000L, ActivityCategory.PHOTOS, true),
-            ActivityItem("remote_audio_1", "Audio en nube", "Muestra remota para filtro Nube", now - 10_800_000L, ActivityCategory.AUDIOS, true)
-        )
+    val remoteItems = remember(remoteRecords) {
+        remoteRecords.map { record ->
+            ActivityItem(
+                id = "remote_${record.id}",
+                title = "GNSS en nube (${record.eventType ?: "GPS"})",
+                detail = "Lat ${record.latitude}, Lon ${record.longitude}",
+                timestamp = try {
+                    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+                        .parse(record.recordedAt.take(19))?.time ?: 0L
+                } catch (_: Exception) { 0L },
+                category = ActivityCategory.GNSS,
+                isRemote = true
+            )
+        }
     }
 
-    val visibleItems = remember(source, category, localItems, remotePlaceholders) {
+    val visibleItems = remember(source, category, localItems, remoteItems) {
         val sourceItems = when (source) {
             RecordsSource.LOCAL -> localItems
-            RecordsSource.REMOTE -> remotePlaceholders
-            RecordsSource.ALL -> localItems + remotePlaceholders
+            RecordsSource.REMOTE -> remoteItems
+            RecordsSource.ALL -> localItems + remoteItems
         }
         sourceItems
             .filter { category == ActivityCategory.ALL || it.category == category }

@@ -23,4 +23,9 @@ class GpsRepository(
         googleDao.deleteAll()
         sensorsDao.deleteAll()
     }
+
+    suspend fun deleteSynced(googleIds: List<Long>, sensorIds: List<Long>) {
+        if (googleIds.isNotEmpty()) googleDao.deleteByIds(googleIds)
+        if (sensorIds.isNotEmpty()) sensorsDao.deleteByIds(sensorIds)
+    }
 }

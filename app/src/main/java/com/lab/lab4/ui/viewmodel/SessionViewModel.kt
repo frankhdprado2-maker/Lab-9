@@ -29,6 +29,20 @@ class SessionViewModel(private val sessionManager: SessionManager) : ViewModel()
         null
     )
 
+    val userId = sessionManager.userId.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        null
+    )
+
+    private suspend fun resolveUserId(accessToken: String): String? {
+        val response = RetrofitClient.apiService.me(
+            NetworkConstants.PROJECT_SLUG,
+            "Bearer $accessToken"
+        )
+        return if (response.isSuccessful) response.body()?.user?.userId else null
+    }
+
     val isDarkMode = sessionManager.isDarkMode.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
@@ -54,7 +68,8 @@ class SessionViewModel(private val sessionManager: SessionManager) : ViewModel()
                 )
                 val body = response.body()
                 if (response.isSuccessful && body != null) {
-                    sessionManager.login(email, body.accessToken, body.refreshToken)
+                    val userId = resolveUserId(body.accessToken)
+                    sessionManager.login(email, body.accessToken, body.refreshToken, userId)
                     onResult(true)
                 } else {
                     onResult(false)
@@ -91,7 +106,8 @@ class SessionViewModel(private val sessionManager: SessionManager) : ViewModel()
                 )
                 val body = response.body()
                 if (response.isSuccessful && body != null) {
-                    sessionManager.login("Google", body.accessToken, body.refreshToken)
+                    val userId = resolveUserId(body.accessToken)
+                    sessionManager.login("Google", body.accessToken, body.refreshToken, userId)
                     onResult(true)
                 } else {
                     onResult(false)
